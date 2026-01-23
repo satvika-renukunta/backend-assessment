@@ -1,5 +1,6 @@
 fastapi
 uvicorn
+requests
 sqlalchemy
 psycopg2-binary
-requests
+dlt[postgres]>=0.4.0

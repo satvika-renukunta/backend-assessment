@@ -1,46 +1,48 @@
 import requests
-from sqlalchemy.orm import Session
-from models.customer import Customer
-from datetime import datetime
+import dlt
 
 FLASK_URL = "http://mock-server:5000/api/customers"
 
-def ingest_data(db: Session):
+@dlt.resource(
+    name="customers",
+    primary_key="customer_id",
+    write_disposition="merge"   # UPSERT
+)
+def customers_resource():
     page = 1
     limit = 10
-    total_processed = 0
 
     while True:
-        response = requests.get(FLASK_URL, params={"page": page, "limit": limit})
-        data = response.json()
+        response = requests.get(
+            FLASK_URL,
+            params={"page": page, "limit": limit}
+        )
+        response.raise_for_status()
 
-        customers = data["data"]
-        if not customers:
+        payload = response.json()
+        data = payload.get("data", [])
+
+        if not data:
             break
 
-        for c in customers:
-            existing = db.get(Customer, c["customer_id"])
+        for customer in data:
+            yield customer
 
-            if existing:
-                for key, value in c.items():
-                    setattr(existing, key, value)
-            else:
-                customer = Customer(
-                    customer_id=c["customer_id"],
-                    first_name=c["first_name"],
-                    last_name=c["last_name"],
-                    email=c["email"],
-                    phone=c["phone"],
-                    address=c["address"],
-                    date_of_birth=c["date_of_birth"],
-                    account_balance=c["account_balance"],
-                    created_at=datetime.fromisoformat(c["created_at"])
-                )
-                db.add(customer)
-
-            total_processed += 1
-
-        db.commit()
         page += 1
 
-    return total_processed
+
+def ingest_customers():
+    pipeline = dlt.pipeline(
+        pipeline_name="customer_pipeline",
+        destination="postgres",
+        dataset_name="public"
+    )
+
+    load_info = pipeline.run(customers_resource())
+
+    # total records processed
+    records_processed = sum(
+        load_info.load_packages[0].jobs.values()
+    )
+
+    return records_processed

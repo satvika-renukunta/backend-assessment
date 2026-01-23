@@ -1,11 +1,8 @@
-from fastapi import FastAPI, Depends, HTTPException
+from fastapi import FastAPI, HTTPException, Depends
 from sqlalchemy.orm import Session
-from database import SessionLocal, engine
+from services.ingestion import ingest_customers
+from database import SessionLocal
 from models.customer import Customer
-from services.ingestion import ingest_data
-from database import Base
-
-Base.metadata.create_all(bind=engine)
 
 app = FastAPI()
 
@@ -16,15 +13,33 @@ def get_db():
     finally:
         db.close()
 
+
 @app.post("/api/ingest")
-def ingest(db: Session = Depends(get_db)):
-    count = ingest_data(db)
-    return {"status": "success", "records_processed": count}
+def ingest():
+    try:
+        count = ingest_customers()
+        return {
+            "status": "success",
+            "records_processed": count
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 @app.get("/api/customers")
-def get_customers(page: int = 1, limit: int = 10, db: Session = Depends(get_db)):
+def get_customers(
+    page: int = 1,
+    limit: int = 10,
+    db: Session = Depends(get_db)
+):
     offset = (page - 1) * limit
-    customers = db.query(Customer).offset(offset).limit(limit).all()
+
+    customers = (
+        db.query(Customer)
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
+
     total = db.query(Customer).count()
 
     return {
@@ -33,10 +48,18 @@ def get_customers(page: int = 1, limit: int = 10, db: Session = Depends(get_db))
         "page": page,
         "limit": limit
     }
-
 @app.get("/api/customers/{customer_id}")
-def get_customer(customer_id: str, db: Session = Depends(get_db)):
+def get_customer(
+    customer_id: str,
+    db: Session = Depends(get_db)
+):
     customer = db.get(Customer, customer_id)
+
     if not customer:
-        raise HTTPException(status_code=404, detail="Customer not found")
+        raise HTTPException(
+            status_code=404,
+            detail="Customer not found"
+        )
+
     return customer
+
